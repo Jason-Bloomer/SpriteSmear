@@ -1,0 +1,146 @@
+# Builds the standalone Sprite Smear apps for Windows, macOS and Linux.
+#
+# - Every push / pull request: runs the tests, builds all three platforms and attaches
+#   the files to the workflow run (Actions tab → the run → "Artifacts").
+# - Pushing a version tag (e.g. `git tag v1.0.1 && git push --tags`): also creates a
+#   GitHub Release with the files attached.
+# - You can also start it by hand: Actions tab → "Build" → "Run workflow".
+
+name: Build
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to create a Release on tag pushes
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'   # no paid certificates: don't look for one
+  ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron
+  ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+          - name: Linux
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Cache Electron downloads
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - run: npm ci
+
+      - name: Read version
+        id: version
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      # ---------- Windows: single portable .exe (icon + version info set by build/after-pack.cjs)
+      - name: Build Windows portable
+        if: runner.os == 'Windows'
+        run: npx electron-builder --win --publish never
+
+      # ---------- Linux: portable AppImage
+      - name: Build Linux AppImage
+        if: runner.os == 'Linux'
+        run: npx electron-builder --linux --publish never
+
+      # ---------- macOS: one universal app (Apple Silicon + Intel), ad-hoc signed so macOS
+      # doesn't report it as "damaged". Users still confirm the first launch once
+      # (right-click → Open), as for any app without a paid Apple Developer ID.
+      - name: Build macOS universal app
+        if: runner.os == 'macOS'
+        run: npx electron-builder --mac dir --universal --publish never
+
+      - name: Ad-hoc sign and zip macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          APP="dist/mac-universal/Sprite Smear.app"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/SpriteSmear-${{ steps.version.outputs.version }}-macOS-universal.zip"
+
+      - name: Add run instructions
+        shell: bash
+        run: cp build/RUN-ME.txt dist/
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpriteSmear-${{ steps.version.outputs.version }}-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.AppImage
+            dist/*-macOS-universal.zip
+            dist/RUN-ME.txt
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Sprite Smear ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            Standalone builds — no installation needed. See RUN-ME.txt for first-launch steps.
+
+            | System | File |
+            |---|---|
+            | Windows 10/11 x64 | `SpriteSmear-*-Windows-portable.exe` |
+            | macOS 11+ (Apple Silicon & Intel) | `SpriteSmear-*-macOS-universal.zip` |
+            | Linux x64 | `SpriteSmear-*-Linux-x86_64.AppImage` |
+          files: |
+            artifacts/*.exe
+            artifacts/*.AppImage
+            artifacts/*.zip
+            artifacts/RUN-ME.txt
