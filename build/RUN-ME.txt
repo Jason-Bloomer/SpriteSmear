@@ -1,0 +1,39 @@
+SPRITE SMEAR: ready-to-run builds
+=================================
+
+No installation, Node.js or npm needed. Pick the file for your system:
+
+WINDOWS (10/11, 64-bit)
+  SpriteSmear-<version>-Windows-portable.exe
+  Double-click it. It's a single portable program: copy it anywhere (USB stick, desktop) and run it.
+  The first launch takes a few seconds while it unpacks itself.
+  On first launch it asks once whether to add "Open in Sprite Smear" to the right-click menu
+  for image files (under "JAB GameDev Tools"). Change it later under File ▸ Show in Explorer Right-Click Menu.
+  If Windows SmartScreen says "Windows protected your PC" (the app isn't code-signed),
+  click "More info", then "Run anyway".
+
+LINUX (64-bit)
+  SpriteSmear-<version>-Linux-x86_64.AppImage
+  Make it executable once, then run it:
+      chmod +x SpriteSmear-<version>-Linux-x86_64.AppImage
+      ./SpriteSmear-<version>-Linux-x86_64.AppImage
+  (Most file managers also let you tick "Allow executing file as program" in Properties.)
+  If it complains about FUSE, install libfuse2 (e.g. "sudo apt install libfuse2"),
+  or run it with:  ./SpriteSmear-<version>-Linux-x86_64.AppImage --appimage-extract-and-run
+
+macOS (11 Big Sur or newer)
+  SpriteSmear-<version>-macOS-universal.zip   (Apple Silicon and Intel; GitHub builds)
+  SpriteSmear-<version>-macOS-arm64.zip / -x64.zip   (local builds made on Linux)
+  Unzip it, and drag "Sprite Smear.app" to Applications (or anywhere).
+  The app isn't signed with an Apple Developer ID, so the first launch needs one extra step:
+    • Right-click the app → Open → Open.
+      On macOS 15 or newer: try to open it once, then go to System Settings → Privacy & Security,
+      scroll down and click "Open Anyway".
+    • If macOS says the app "is damaged and can't be opened", run this once in Terminal:
+          xattr -cr "/Applications/Sprite Smear.app"
+          codesign --force --deep -s - "/Applications/Sprite Smear.app"
+      (adjust the path if you put the app somewhere else), then open it normally.
+
+Your settings and presets are remembered between launches.
+
+The source code (with the command-line tool and the README) is in SpriteSmear-<version>-source.zip.

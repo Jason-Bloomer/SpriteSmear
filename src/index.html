@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Sprite Smear</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true"></span>Sprite Smear</div>
+  <button id="btn-open" class="btn" title="Open a sprite sheet, separate frame images, or a GIF (Ctrl+O)">Open…</button>
+  <div class="divider"></div>
+  <label class="preset-label" for="preset-select">Preset</label>
+  <select id="preset-select" title="Start from a ready-made look. Your changes are kept until you pick another preset."></select>
+  <button id="btn-save-preset" class="btn ghost" title="Save the current smear settings as your own preset">Save preset</button>
+  <button id="btn-delete-preset" class="btn ghost hidden" title="Delete this custom preset">Delete</button>
+  <div class="spacer"></div>
+  <div id="status" class="status">No sprites loaded</div>
+  <button id="btn-help" class="btn ghost round" title="How it works &amp; shortcuts (F1)">?</button>
+  <button id="btn-export" class="btn primary" disabled title="Save the new sprite sheet, GIF or frames (Ctrl+E)">Export…</button>
+</header>
+
+<main class="layout">
+  <!-- LEFT: input -->
+  <aside class="panel left">
+    <div class="panel-title"><span class="step">1</span> Source</div>
+    <div class="panel-scroll">
+      <div id="source-box" class="source-box">
+        <canvas id="source-canvas"></canvas>
+        <div id="source-empty" class="source-empty">Drop files anywhere</div>
+      </div>
+      <div id="source-info" class="source-info"></div>
+      <div class="row-buttons">
+        <button id="btn-detect" class="btn small" title="Guess the frame size from the transparent gaps between sprites">Detect grid</button>
+        <button id="btn-clear" class="btn small ghost" title="Unload the current sprites">Clear</button>
+      </div>
+      <div id="input-sections"></div>
+    </div>
+  </aside>
+
+  <!-- CENTER: preview -->
+  <section class="stage-wrap">
+    <div class="stage-toolbar">
+      <div class="seg" id="view-mode" role="group" aria-label="View">
+        <button data-v="side" class="on" title="Original and result side by side (1)">Side by side</button>
+        <button data-v="result" title="Result only (2)">Result</button>
+        <button data-v="original" title="Original only (3)">Original</button>
+      </div>
+      <div class="tool-group">
+        <button id="btn-play" class="btn icon" title="Play / pause (Space)">❚❚</button>
+        <button id="btn-prev" class="btn icon" title="Previous frame (←)">◀</button>
+        <button id="btn-next" class="btn icon" title="Next frame (→)">▶</button>
+        <label class="mini" title="Playback speed">Speed
+          <select id="play-speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+        </label>
+      </div>
+      <div class="tool-group">
+        <label class="mini" title="Zoom (+ / −)">Zoom
+          <select id="zoom"><option value="0">Fit</option><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="6">6×</option><option value="8">8×</option><option value="12">12×</option><option value="16">16×</option></select>
+        </label>
+        <label class="mini" title="Preview background">Bg
+          <select id="bg"><option value="checker">Checker</option><option value="dark">Dark</option><option value="light">Light</option><option value="green">Green</option></select>
+        </label>
+        <label class="check" title="Draw the measured motion as arrows on the original (M)"><input type="checkbox" id="show-motion"> Motion</label>
+        <label class="check" title="Show the previous frame faintly behind the result (O)"><input type="checkbox" id="show-onion"> Onion</label>
+      </div>
+    </div>
+
+    <div id="stage" class="stage view-side">
+      <div class="viewer" id="viewer-original">
+        <div class="viewer-label">Original <span id="lbl-original"></span></div>
+        <div class="canvas-holder"><canvas id="cv-original"></canvas></div>
+      </div>
+      <div class="viewer" id="viewer-result">
+        <div class="viewer-label">With smears <span id="lbl-result"></span></div>
+        <div class="canvas-holder"><canvas id="cv-result"></canvas></div>
+      </div>
+      <div id="empty" class="empty">
+        <div class="empty-card">
+          <div class="empty-title">Drop a sprite animation here</div>
+          <div class="empty-sub">A sprite sheet PNG, several frame PNGs, or an animated GIF.</div>
+          <div class="empty-actions">
+            <button id="btn-open-2" class="btn primary">Open files…</button>
+            <button class="btn" data-sample="swing">Try: sword swing</button>
+            <button class="btn" data-sample="ball">Try: bouncing ball</button>
+            <button class="btn" data-sample="dash">Try: dash</button>
+          </div>
+          <ol class="empty-steps">
+            <li><b>Load</b> your animation and check the frame grid.</li>
+            <li><b>Tune</b> with a preset or the Quick controls. Fast moves get smears automatically.</li>
+            <li><b>Export</b> the new sprite sheet (+ JSON), a GIF, or single frames.</li>
+          </ol>
+        </div>
+      </div>
+      <div id="busy" class="busy hidden">Working…</div>
+    </div>
+
+    <div class="timeline-wrap">
+      <div class="timeline-head">
+        <span class="tl-title">Timeline</span>
+        <span class="legend"><i class="sw sw-ib"></i>added in-between <i class="sw sw-paint"></i>painted frame <i class="sw sw-fast"></i>fast move</span>
+        <span class="tl-hint">Click a speed bar to adjust that move</span>
+      </div>
+      <div id="timeline" class="timeline"></div>
+    </div>
+  </section>
+
+  <!-- RIGHT: settings -->
+  <aside class="panel right">
+    <div class="panel-title"><span class="step">2</span> Smear settings
+      <label class="check small-check" title="Show a short explanation under every setting"><input type="checkbox" id="explain"> Explain</label>
+    </div>
+    <div class="panel-scroll" id="smear-sections"></div>
+  </aside>
+</main>
+
+<!-- Transition popover -->
+<div id="popover" class="popover hidden" role="dialog" aria-label="Move settings"></div>
+
+<!-- Modals -->
+<div id="modal-back" class="modal-back hidden"></div>
+<div id="modal-export" class="modal hidden" role="dialog" aria-label="Export">
+  <div class="modal-head">Export <button class="btn ghost round" data-close>✕</button></div>
+  <div class="modal-body">
+    <div id="export-summary" class="export-summary"></div>
+    <div id="export-fields"></div>
+    <div class="export-actions">
+      <button id="exp-sheet" class="btn primary">Save sprite sheet…</button>
+      <button id="exp-gif" class="btn">Save GIF…</button>
+      <button id="exp-frames" class="btn">Save frames…</button>
+      <button id="exp-settings" class="btn ghost">Save settings…</button>
+    </div>
+    <div id="export-msg" class="export-msg"></div>
+  </div>
+</div>
+
+<div id="modal-name" class="modal small hidden" role="dialog" aria-label="Preset name">
+  <div class="modal-head">Save preset <button class="btn ghost round" data-close>✕</button></div>
+  <div class="modal-body">
+    <label class="field-block">Name <input id="preset-name" type="text" maxlength="40" placeholder="My smear"></label>
+    <div class="export-actions"><button id="preset-name-ok" class="btn primary">Save</button></div>
+  </div>
+</div>
+
+<div id="modal-help" class="modal hidden" role="dialog" aria-label="Help">
+  <div class="modal-head">How Sprite Smear works <button class="btn ghost round" data-close>✕</button></div>
+  <div class="modal-body help">
+    <p><b>1. Load.</b> Drop a sprite sheet, a set of frame PNGs, or a GIF. For a sheet, check the grid lines on the source preview. If they're wrong, set the frame size or press <i>Detect grid</i>. Set the speed under <i>Timing</i>.</p>
+    <p><b>2. Tune.</b> The app measures how far each part of the sprite moves between frames. A move is <i>fast</i> when the part travels farther than its own size, because the eye then sees a jump instead of motion. The timeline shows every move as a bar; highlighted bars get smears. <i>Sensitivity</i> moves the line, <i>Intensity</i> sets how long the smears are.</p>
+    <p>Effects: <b>Stretch smear</b> (the shape stretched along its path), <b>Multiples</b> (copies along the path), <b>Motion lines</b>, and <b>Afterimages</b> (echoes of previous frames). With <b>Palette lock</b> on, every new pixel uses a color from your sprite (or a loaded palette), and fades use dithering, so the result stays clean pixel art.</p>
+    <p><b>Per-move control.</b> Click a bar in the timeline to force or skip a smear, scale its strength, set its direction, or change how many in-betweens it gets.</p>
+    <p><b>3. Export.</b> A sprite sheet PNG with an Aseprite-style JSON (frame rectangles + durations), an animated GIF, or one PNG per frame.</p>
+    <table class="keys">
+      <tr><td><kbd>Space</kbd></td><td>Play / pause</td><td><kbd>←</kbd> <kbd>→</kbd></td><td>Step frames</td></tr>
+      <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Side by side / result / original</td><td><kbd>+</kbd> <kbd>−</kbd></td><td>Zoom</td></tr>
+      <tr><td><kbd>M</kbd></td><td>Motion arrows</td><td><kbd>O</kbd></td><td>Onion skin</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>Open</td><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td><td>Export</td></tr>
+    </table>
+  </div>
+</div>
+
+<div id="drop-overlay" class="drop-overlay hidden"><div>Drop to load</div></div>
+<div id="toast" class="toast hidden"></div>
+<input type="file" id="file-input" multiple accept=".png,.gif,.jpg,.jpeg,.webp,.bmp,image/*" hidden>
+<input type="file" id="palette-input" accept=".gpl,.pal,.hex,.txt,.png,.gif" hidden>
+<input type="file" id="settings-input" accept=".json" hidden>
+
+<script type="module" src="app/main.js"></script>
+</body>
+</html>
